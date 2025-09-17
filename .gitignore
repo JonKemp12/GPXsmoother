@@ -1,0 +1,9 @@
+# Virtual Python environments
+.venv*
+
+# Generated .csv files used in debugging
+*.csv
+
+# Generated output files - not source code.
+*.gpx
+*.xml
