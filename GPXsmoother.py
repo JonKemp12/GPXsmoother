@@ -144,11 +144,12 @@ def track_to_dataframe(points):
     track_points_data = []
 
     # Iterate through all tracks, segments, and points
-    for i, point in points:
+    for i, point in enumerate(points):
         # Ensure the point has a timestamp before adding it
         if point.time is not None:
             track_points_data.append({
                 'point_num': i,
+                'track_point': point,
                 'latitude': point.latitude,
                 'longitude': point.longitude,
                 'elevation': point.elevation,
@@ -210,7 +211,7 @@ def track_to_dataframe(points):
 
     return df
 
-def remove_velocity_angle(points, threshold):
+def remove_fast_turns(points, threshold):
     """
     In the real world, it is not possible to have high turn_angles at high speed.
     Therefore, filter out points showing speed_angles greater than a theshold
@@ -219,7 +220,9 @@ def remove_velocity_angle(points, threshold):
     # Create the dataframe from the given points
     df = track_to_dataframe(points)
 
+    before_len = len(df)
 
+    debug(f"remove_fast_turns(): starts with {len(df)} points")
     # Let look at velocity change * turn_angle as smooth track should be smallish
     df['turn_speed'] = (np.abs(df['turn_angle']) * 
                         (np.abs(df['velocity_before']) + np.abs(df['velocity_after'])))
@@ -227,17 +230,15 @@ def remove_velocity_angle(points, threshold):
     # Drop points with high combined velocity
     df = df.drop(df[df.turn_speed > threshold].index)
 
+    debug(f"remove_fast_turns(): left with {len(df)} points")
+
     df.to_csv("debugVelAng.csv")
 
     # Build track from points in df
-    good_points = []
-
-    for i in range(len(df)):
-        current_point_num = df.loc[i, 'point_num']
-        good_points.append(points[current_point_num])
+    good_points = df['track_point'].to_list()
 
     # Replace the old track points with the filtered ones.
-    debug(f"- Removed high velocity-angle points. Returning {len(good_points)} of {len(points)}")
+    debug(f"- Removed high velocity-angle points. Returning {len(good_points)} of {before_len}")
     return good_points
 
 
@@ -351,7 +352,7 @@ def remove_stationary_points(points, min_distance):
             stationary_points.append(current_point)
             last_valid_point = average_point_from_list(stationary_points)
             new_points.append(last_valid_point)
-            debug(f"+++ Averaged {len(stationary_points)} to point[{i}]")
+            # debug(f"+++ Averaged {len(stationary_points)} to point[{i}]")
             stationary_points.clear()
 
         
@@ -411,7 +412,6 @@ def smooth_gpx_track(input_stream, output_stream):
 
     # A new GPX object to store the cleaned data
     new_gpx = gpxpy.gpx.GPX()
-    #new_gpx = gpxpy.GPX()
     new_track = gpxpy.gpx.GPXTrack()
     new_segment = gpxpy.gpx.GPXTrackSegment()
     new_track.segments.append(new_segment)
@@ -433,9 +433,9 @@ def smooth_gpx_track(input_stream, output_stream):
     # Remove stationary points
     points = remove_stationary_points(points, min_distance=0.2)
 
-    # Lets take a look at a hopefully coherent section:
-    debug_points(points[1:220])
-    
+    # Remove high velocity jumps
+    points = remove_fast_moves(points, threshold=)
+ 
     """
     At this point, new_segment.points[] has all moving points 
     including the points that have excessive GPS jitter.
@@ -445,8 +445,14 @@ def smooth_gpx_track(input_stream, output_stream):
     """
     Try removing points with high angle and velocity signatures
     """
-    remove_velocity_angle(new_segment.points, threshold=80)
+    #points = remove_fast_turns(points, threshold=80)
+    #points = remove_fast_turns(points, threshold=80)
 
+    # Lets take a look at a hopefully coherent section:
+    debug_points(points[1:220])
+
+    new_segment.points = points
+    
     # Apply the moving average filter to the points that passed the initial filter
     # This will smooth the curves
     # debug(f"\nApplying moving average filter with a window size of {WINDOW_SIZE}...")
